@@ -21,6 +21,7 @@ public class NavService extends Service implements LocationListener {
     List<String> words = new ArrayList<>();
     Bitmap map; double mapLat, mapLon; long mapTry, routeTry;
     float heading;
+    volatile String mapError = "Map loading...";
 
     public IBinder onBind(Intent i) { return null; }
 
@@ -33,6 +34,7 @@ public class NavService extends Service implements LocationListener {
         lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bikenav:run");
         lock.acquire();
         SharedPreferences p = getSharedPreferences("nav", 0);
+        Net.start(this);
         key = p.getString("key", ""); dest = p.getString("dest", "");
         try {
             if (dest.equals(p.getString("savedDest", ""))) parse(p.getString("route", ""));
@@ -81,7 +83,7 @@ public class NavService extends Service implements LocationListener {
         return best;
     }
     InputStream open(String u) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+        HttpURLConnection c = Net.open(u);
         c.setConnectTimeout(8000); c.setReadTimeout(8000);
         if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
         return c.getInputStream();
@@ -112,14 +114,21 @@ public class NavService extends Service implements LocationListener {
                 parse(s.toString());
                 getSharedPreferences("nav", 0).edit().putString("route", s.toString()).putString("savedDest", dest).apply();
             }
-            if ((map == null || dist(lat, lon, mapLat, mapLon) > 80) && now - mapTry > 10000) {
-                mapTry = now;
-                Bitmap m = BitmapFactory.decodeStream(open("https://tile.mappls.com/map/raster_tile/still_image?center=" + lat + "," + lon
-                        + "&zoom=16&size=400x400&ssf=1&access_token=" + key));
-                if (m != null) synchronized (this) { map = m; mapLat = lat; mapLon = lon; }
-            }
             status = "";
         } catch (Exception e) { status = "Net: " + e.getMessage(); }
+        // map picture is separate, so a route error cannot block it
+        if ((map == null || dist(lat, lon, mapLat, mapLon) > 80) && now - mapTry > 10000) {
+            mapTry = now;
+            try {
+                HttpURLConnection c = Net.open("https://tile.mappls.com/map/raster_tile/still_image?center=" + lat + "," + lon
+                        + "&zoom=16&size=400x400&ssf=1&access_token=" + key);
+                c.setConnectTimeout(8000); c.setReadTimeout(8000);
+                int code = c.getResponseCode();
+                Bitmap m = code == 200 ? BitmapFactory.decodeStream(c.getInputStream()) : null;
+                if (m != null) synchronized (this) { map = m; mapLat = lat; mapLon = lon; }
+                mapError = m != null ? "" : "Map: HTTP " + code;
+            } catch (Exception e) { mapError = "Map: " + e.getClass().getSimpleName(); }
+        }
     }
 
     synchronized void parse(String json) throws Exception {
@@ -211,6 +220,10 @@ public class NavService extends Service implements LocationListener {
         }
         c.drawText(top, 8, 30, p);
         c.drawText(bottom, 8, 60, p);
+        if (map == null || !mapError.isEmpty()) {
+            p.setColor(Color.YELLOW); p.setTextSize(16);
+            c.drawText(mapError, 8, 92, p);
+        }
         return bmp;
     }
 

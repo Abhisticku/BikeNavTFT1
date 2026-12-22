@@ -20,6 +20,7 @@ public class MapActivity extends Activity {
     public void onCreate(Bundle b) {
         super.onCreate(b);
         SharedPreferences p = getSharedPreferences("nav", 0);
+        Net.start(this);
         key = p.getString("key", "");
         try {
             LocationManager lm = getSystemService(LocationManager.class);
@@ -80,17 +81,20 @@ public class MapActivity extends Activity {
         info.setText("Loading map...");
         new Thread(() -> {
             Bitmap m = null;
+            String why = "bad picture";
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL("https://tile.mappls.com/map/raster_tile/still_image?center="
-                        + a + "," + o + "&zoom=" + z + "&size=400x400&ssf=1&access_token=" + key).openConnection();
+                HttpURLConnection c = Net.open("https://tile.mappls.com/map/raster_tile/still_image?center="
+                        + a + "," + o + "&zoom=" + z + "&size=400x400&ssf=1&access_token=" + key);
                 c.setConnectTimeout(8000); c.setReadTimeout(8000);
+                if (c.getResponseCode() != 200) why = "HTTP " + c.getResponseCode();
                 m = BitmapFactory.decodeStream(c.getInputStream());
-            } catch (Exception e) {}
+            } catch (Exception e) { if (why.equals("bad picture")) why = e.getClass().getSimpleName(); }
             Bitmap got = m;
+            String error = why;
             runOnUiThread(() -> {
                 if (id != request) return;
                 if (got != null) { map = got; dx = 0; dy = 0; }
-                info.setText(got != null ? "Drag the map. Put the red cross on your destination." : "Map failed. Check key and internet.");
+                info.setText(got != null ? "Drag the map. Put the red cross on your destination." : "Map failed: " + error);
                 view.invalidate();
             });
         }).start();
