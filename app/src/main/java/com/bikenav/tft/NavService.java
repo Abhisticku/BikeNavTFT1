@@ -40,6 +40,9 @@ public class NavService extends Service implements LocationListener {
         try {
             getSystemService(LocationManager.class).requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, this, Looper.getMainLooper());
             server = new ServerSocket(5000);
+            try {
+                getSystemService(LocationManager.class).requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000, 0, this, Looper.getMainLooper());
+            } catch (Exception e) {}
         } catch (Exception e) { stopSelf(); return START_NOT_STICKY; }
         new Thread(() -> {
             while (run) try {
@@ -54,6 +57,9 @@ public class NavService extends Service implements LocationListener {
     }
 
     public void onLocationChanged(Location l) {
+        // prefer GPS: ignore network fixes while GPS is recent
+        if (here != null && LocationManager.NETWORK_PROVIDER.equals(l.getProvider())
+                && LocationManager.GPS_PROVIDER.equals(here.getProvider()) && l.getTime() - here.getTime() < 10000) return;
         if (l.hasBearing() && l.getSpeed() > 1.5f) heading = l.getBearing();
         here = l;
     }
